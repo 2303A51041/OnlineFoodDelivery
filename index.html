@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Food Delivery Demo — Observer / Strategy / Command</title>
+  <style>
+    :root{--bg:#0f1724;--card:#0b1220;--muted:#94a3b8;--accent:#06b6d4;--glass:rgba(255,255,255,0.03)}
+    *{box-sizing:border-box}
+    body{font-family:Inter,system-ui,Segoe UI,Roboto,"Helvetica Neue",Arial;margin:0;background:linear-gradient(180deg,#071024 0%, #07112a 100%);color:#e6eef6}
+    .app{max-width:1100px;margin:28px auto;padding:20px}
+    header{display:flex;align-items:center;gap:16px}
+    h1{margin:0;font-size:20px}
+    .row{display:flex;gap:16px;margin-top:16px}
+    .col{background:var(--card);padding:14px;border-radius:12px;flex:1;min-width:0}
+    .small{font-size:13px;color:var(--muted)}
+    label{display:block;margin:8px 0 6px;font-size:13px;color:var(--muted)}
+    input,select,button{padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.06);background:var(--glass);color:inherit}
+    button{cursor:pointer}
+    .agents{display:flex;gap:8px;flex-wrap:wrap}
+    .agent{padding:8px 10px;border-radius:8px;background:linear-gradient(90deg,rgba(255,255,255,0.02),rgba(255,255,255,0.01));border:1px solid rgba(255,255,255,0.03)}
+    .log{height:320px;overflow:auto;padding:10px;background:linear-gradient(180deg,rgba(255,255,255,0.02),transparent);border-radius:8px;border:1px solid rgba(255,255,255,0.03);font-family:monospace;font-size:13px}
+    .actions{display:flex;gap:8px;flex-wrap:wrap}
+    .order-list{margin-top:10px}
+    .order-item{padding:8px;border-radius:8px;background:rgba(255,255,255,0.02);margin-bottom:8px;border:1px solid rgba(255,255,255,0.02)}
+    footer{margin-top:18px;color:var(--muted);font-size:13px}
+    .pill{display:inline-block;padding:4px 8px;border-radius:999px;border:1px solid rgba(255,255,255,0.03);font-size:12px;color:var(--muted)}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>Food Delivery Demo — <span class="small">Observer • Strategy • Command</span></h1>
+      <div style="margin-left:auto" class="small pill">Single-file HTML/CSS/JS</div>
+    </header>
+
+    <div class="row">
+      <div class="col" style="flex:0.9">
+        <div class="small">Restaurant: <strong>Spice Garden</strong></div>
+
+        <label>Delivery Agents (Observers)</label>
+        <div class="agents" id="agents"></div>
+        <div style="display:flex;gap:8px;margin-top:8px">
+          <input id="agentName" placeholder="Agent name (e.g. Ravi)" />
+          <button id="addAgent">Add Agent</button>
+        </div>
+
+        <label>Delivery Fee Strategy</label>
+        <select id="strategySelect">
+          <option value="standard">Standard Delivery</option>
+          <option value="express">Express Delivery</option>
+          <option value="free">Free Delivery Coupon</option>
+        </select>
+
+        <div style="display:flex;gap:8px;margin-top:10px;align-items:center">
+          <input id="items" placeholder="Order items (e.g. Paneer Biryani x1)" style="flex:1" />
+          <input id="distance" placeholder="Distance km" style="width:120px" type="number" min="0" step="0.1" />
+          <button id="placeOrder">Place Order</button>
+        </div>
+
+        <div style="margin-top:12px">
+          <label>Commands</label>
+          <div class="actions">
+            <button id="undoBtn">Undo Last (if supported)</button>
+            <button id="listOrdersBtn">List Orders</button>
+            <button id="simulateDelivery">Simulate Deliver Order 1</button>
+          </div>
+        </div>
+
+        <div class="order-list" id="orderList"></div>
+      </div>
+
+      <div class="col" style="flex:0.6">
+        <div class="small">Activity Log</div>
+        <div class="log" id="log"></div>
+      </div>
+    </div>
+
+    <footer>
+      Demo of patterns. Open console for more object-level details.
+    </footer>
+  </div>
+
+  <script>
+    /*************************************************************************
+     * Minimal implementations of Observer, Strategy, Command in JavaScript
+     * All in one file so you can open this in a browser and try it out.
+     *************************************************************************/
+
+    // ---------- Utilities ----------
+    const $ = id => document.getElementById(id);
+    const log = (text) => {
+      const el = $('log');
+      const ts = new Date().toLocaleTimeString();
+      el.innerHTML = `<div>[${ts}] ${text}</div>` + el.innerHTML;
+      console.log(text);
+    }
+
+    // ---------- Domain: Order ----------
+    class Order {
+      static counter = 1;
+      constructor(items, distanceKm){
+        this.id = Order.counter++;
+        this.items = items;
+        this.distanceKm = parseFloat(distanceKm) || 0;
+        this.status = 'NEW';
+        this.deliveryFee = 0;
+      }
+      details(){ return `#${this.id} ${this.items} (${this.distanceKm}km) status=${this.status} fee=${this.deliveryFee}` }
+    }
+
+    // ---------- Observer Pattern ----------
+    class Restaurant {
+      constructor(name){ this.name = name; this.observers = new Set(); }
+      register(agent){ this.observers.add(agent); }
+      remove(agent){ this.observers.delete(agent); }
+      notify(order){
+        log(`${this.name} notifying ${this.observers.size} agents about order ${order.id}`);
+        this.observers.forEach(a => a.update(order));
+      }
+      receiveNewOrder(order){ log(`${this.name} received ${order.details()}`); this.notify(order); }
+    }
+
+    class DeliveryAgent {
+      constructor(name){ this.name = name; }
+      update(order){
+        // In a real system you'd filter and push to mobile device; here we log
+        log(`Agent ${this.name} notified of new order ${order.id}`);
+      }
+    }
+
+    // ---------- Strategy Pattern ----------
+    class DeliveryFeeStrategy {
+      calculate(distanceKm){ return 0; }
+    }
+    class StandardDelivery extends DeliveryFeeStrategy { calculate(d){ return 20 + d*8 } }
+    class ExpressDelivery extends DeliveryFeeStrategy { calculate(d){ return 45 + d*12 } }
+    class FreeDeliveryCoupon extends DeliveryFeeStrategy { calculate(d){ return 0 } }
+
+    class DeliveryContext {
+      constructor(strategy){ this.strategy = strategy; }
+      setStrategy(s){ this.strategy = s }
+      compute(distance){
+        if(!this.strategy) throw new Error('No delivery strategy');
+        return this.strategy.calculate(distance);
+      }
+    }
+
+    // ---------- Command Pattern ----------
+    class Command {
+      execute(){}
+      undo(){}
+    }
+
+    class OrderService {
+      constructor(){ this.store = new Map(); }
+      placeOrder(order){ order.status = 'ACCEPTED'; this.store.set(order.id, order); log(`OrderService placed ${order.details()}`); }
+      cancelOrder(id){ const o = this.store.get(id); if(!o){ log('OrderService: Order not found '+id); return; } if(o.status==='DELIVERED' || o.status==='CANCELED'){ log('OrderService: Cannot cancel. Status='+o.status); return } o.status='CANCELED'; log('OrderService canceled '+o.details()); }
+      trackOrder(id){ const o = this.store.get(id); if(!o){ log('OrderService: Order not found '+id); return } log('OrderService tracking '+o.details()); }
+      deliverOrder(id){ const o = this.store.get(id); if(o){ o.status='DELIVERED'; log('OrderService delivered '+o.details()); } }
+      listAll(){ return Array.from(this.store.values()); }
+      get(id){ return this.store.get(id); }
+    }
+
+    class PlaceOrderCommand extends Command {
+      constructor(orderService, restaurant, order, deliveryContext){ super(); this.svc = orderService; this.rest = restaurant; this.order = order; this.ctx = deliveryContext }
+      execute(){
+        this.order.deliveryFee = this.ctx.compute(this.order.distanceKm);
+        this.svc.placeOrder(this.order);
+        this.rest.receiveNewOrder(this.order);
+      }
+      undo(){ // best-effort undo: cancel the order
+        this.svc.cancelOrder(this.order.id);
+      }
+    }
+
+    class CancelOrderCommand extends Command {
+      constructor(orderService, id){ super(); this.svc = orderService; this.id = id }
+      execute(){ this.svc.cancelOrder(this.id); }
+    }
+
+    class TrackOrderCommand extends Command {
+      constructor(orderService, id){ super(); this.svc = orderService; this.id = id }
+      execute(){ this.svc.trackOrder(this.id); }
+    }
+
+    class AppInvoker {
+      constructor(){ this.history = [] }
+      execute(cmd){ cmd.execute(); this.history.push(cmd) }
+      undo(){ const last = this.history.pop(); if(!last){ log('Invoker: nothing to undo'); return } if(typeof last.undo === 'function') last.undo(); }
+    }
+
+    // ---------- Wire up UI ----------
+    const restaurant = new Restaurant('Spice Garden');
+    const deliveryCtx = new DeliveryContext(new StandardDelivery());
+    const orderService = new OrderService();
+    const invoker = new AppInvoker();
+
+    function refreshAgents(){
+      const wrap = $('agents'); wrap.innerHTML = '';
+      restaurant.observers.forEach(a => {
+        const d = document.createElement('div'); d.className='agent'; d.textContent = a.name;
+        const btn = document.createElement('button'); btn.textContent='Remove'; btn.style.marginLeft='8px'; btn.onclick = ()=>{ restaurant.remove(a); refreshAgents(); log('Removed agent '+a.name); }
+        d.appendChild(btn);
+        wrap.appendChild(d);
+      });
+    }
+
+    function refreshOrders(){
+      const list = $('orderList'); list.innerHTML='';
+      orderService.listAll().forEach(o=>{
+        const el = document.createElement('div'); el.className='order-item';
+        el.innerHTML = `<strong>Order ${o.id}</strong> — ${o.items} <div class="small">${o.distanceKm}km — status: ${o.status} — fee: ${o.deliveryFee}</div>`;
+        const track = document.createElement('button'); track.textContent='Track'; track.onclick=()=>{ invoker.execute(new TrackOrderCommand(orderService,o.id)); }
+        const cancel = document.createElement('button'); cancel.textContent='Cancel'; cancel.onclick=()=>{ invoker.execute(new CancelOrderCommand(orderService,o.id)); refreshOrders(); }
+        el.appendChild(track); el.appendChild(cancel);
+        list.appendChild(el);
+      })
+    }
+
+    // UI events
+    $('addAgent').onclick = ()=>{
+      const name = $('agentName').value.trim(); if(!name) return; const a = new DeliveryAgent(name); restaurant.register(a); $('agentName').value=''; refreshAgents(); log('Added agent '+name);
+    }
+
+    $('strategySelect').onchange = (e)=>{
+      const v = e.target.value; if(v==='standard') deliveryCtx.setStrategy(new StandardDelivery());
+      else if(v==='express') deliveryCtx.setStrategy(new ExpressDelivery());
+      else deliveryCtx.setStrategy(new FreeDeliveryCoupon());
+      log('Strategy set to '+v);
+    }
+
+    $('placeOrder').onclick = ()=>{
+      const items = $('items').value.trim(); const dist = $('distance').value || 0; if(!items){ alert('Add items'); return }
+      const order = new Order(items, dist);
+      const cmd = new PlaceOrderCommand(orderService, restaurant, order, deliveryCtx);
+      invoker.execute(cmd);
+      refreshOrders();
+    }
+
+    $('undoBtn').onclick = ()=>{ invoker.undo(); refreshOrders(); }
+    $('listOrdersBtn').onclick = ()=>{ refreshOrders(); log('Listed orders in UI'); }
+    $('simulateDelivery').onclick = ()=>{
+      // deliver order 1 if exists
+      const first = orderService.listAll()[0]; if(!first){ alert('No orders yet'); return }
+      orderService.deliverOrder(first.id); refreshOrders();
+    }
+
+    // seed demo agents
+    ['Ravi','Sita','Ganesh'].forEach(n => { const a = new DeliveryAgent(n); restaurant.register(a); });
+    refreshAgents();
+    log('Demo ready — add orders, change strategy, watch notifications.');
+
+  </script>
+</body>
+</html>
